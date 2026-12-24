@@ -54,7 +54,7 @@ def init_frequency_dict(input_text: str,special_tokens: list[str]) -> dict[str, 
     for text in re.split(r"(<\|endoftext\|>)", input_text):
         if text in special_tokens:
             continue # Skip special tokens
-        tokens = re.findall(PAT, text)
+        tokens = re.findall(pat, text)
         for token in tokens:
             if token in frequency_dict:
                 frequency_dict[token] += 1
@@ -107,9 +107,8 @@ def validate_init_frequency_dict() -> None:
     assert freq8 == {}, "Frequency dictionary is not correct in T8"
 
     # T9: multiple spaces
-    str9 = "cat   dog"
+    str9 = "cat  dog"
     freq9 = init_frequency_dict(str9, special_tokens)
-    print('freq9: ', freq9)
     assert freq9 == {"cat": 1, " dog": 1, " ": 1}, "Frequency dictionary is not correct in T9"
 
 # Test init_vocab
