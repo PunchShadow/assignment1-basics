@@ -27,10 +27,10 @@ def validate_init_vocab() -> None:
     vocab3 = init_vocab(["<s>", "</s>", "<pad>", "<unk>"])
     assert len(vocab3) == 260, "Vocab size is not 258"
     # T4: repeated special tokens are in the vocab
-    with pytest.raise(ValueError):
+    with pytest.raises(ValueError):
         vocab4 = init_vocab(["<s>", "<s>"])
     # T5: Inset 'A' as a special token
-    with pytest.raise(ValueError):
+    with pytest.raises(ValueError):
         vocab5 = init_vocab(["A"])
     # T6: special token is '牛'
     vocab6 = init_vocab(["牛"])
