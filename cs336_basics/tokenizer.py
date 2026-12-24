@@ -1,4 +1,6 @@
 import pytest
+import regex as re
+import tiktoken
 
 # Special tokens put at 256
 def init_vocab(special_tokens: list[str]) -> dict[int, bytes]:
@@ -44,6 +46,73 @@ def validate_init_vocab() -> None:
         assert bytes([i]) in vocab7.values(), "Byte {i} is not in the vocab"
 
 
+
+def init_frequency_dict(input_text: str,special_tokens: list[str]) -> dict[str, int]:
+    frequency_dict: dict[str, int] = {}
+    pat = r"'(?:m|s|t|d|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\p{L}\p{N}\s]+|\s+(?!\S)|\s+"
+    
+    for text in re.split(r"(<\|endoftext\|>)", input_text):
+        if text in special_tokens:
+            continue # Skip special tokens
+        tokens = re.findall(PAT, text)
+        for token in tokens:
+            if token in frequency_dict:
+                frequency_dict[token] += 1
+            else:
+                frequency_dict[token] = 1
+    return frequency_dict
+
+
+def validate_init_frequency_dict() -> None:
+    # Special tokens for GPT-2
+    special_tokens = ["<|endoftext|>"]
+    # T1: Basic text
+    str1 = "hello world"
+    freq1 = init_frequency_dict(str1, special_tokens)
+    assert freq1 == {"hello": 1, " world": 1}, "Frequency dictionary is not correct in T1"
+
+    # T2: Repeated pre-tokens
+    str2 = "cat cat cat"
+    freq2 = init_frequency_dict(str2, special_tokens)
+    assert freq2 == {"cat": 1, " cat": 2}, "Frequency dictionary is not correct in T2"
+
+    # T3: Letters & numbers
+    str3 = "GPU2026"
+    freq3 = init_frequency_dict(str3, special_tokens)
+    assert freq3 == {"GPU": 1, "2026": 1}, "Frequency dictionary is not correct in T3"
+
+    # T4: Unicode & Symbols
+    str4 = "牛🐮!"
+    freq4 = init_frequency_dict(str4, special_tokens)
+    assert freq4 == {"牛": 1, "🐮!": 1}, "Frequency dictionary is not correct in T4"
+
+    # T5: Special token boundary
+    str5 = "cat<|endoftext|>dog"
+    freq5 = init_frequency_dict(str5, special_tokens)
+    assert freq5 == {"cat": 1, "dog": 1}, "Frequency dictionary is not correct in T5"
+
+    # T6: Consecutive special tokens
+    str6 = "cat<|endoftext|><|endoftext|>dog"
+    freq6 = init_frequency_dict(str6, special_tokens)
+    assert freq6 == {"cat": 1, "dog": 1}, "Frequency dictionary is not correct in T6"
+
+    # T7: Only special tokens
+    str7 = "<|endoftext|><|endoftext|><|endoftext|>"
+    freq7 = init_frequency_dict(str7, special_tokens)
+    assert freq7 == {}, "Frequency dictionary is not correct in T7"
+
+    # T8: empty string
+    str8 = ""
+    freq8 = init_frequency_dict(str8, special_tokens)
+    assert freq8 == {}, "Frequency dictionary is not correct in T8"
+
+    # T9: multiple spaces
+    str9 = "cat   dog"
+    freq9 = init_frequency_dict(str9, special_tokens)
+    print('freq9: ', freq9)
+    assert freq9 == {"cat": 1, " dog": 1, " ": 1}, "Frequency dictionary is not correct in T9"
+
 # Test init_vocab
 if __name__ == '__main__':
     validate_init_vocab()
+    validate_init_frequency_dict()
