@@ -1,3 +1,4 @@
+import pytest
 
 # Special tokens put at 256
 def init_vocab(special_tokens: list[str]) -> dict[int, bytes]:
@@ -8,7 +9,7 @@ def init_vocab(special_tokens: list[str]) -> dict[int, bytes]:
     
     for token in special_tokens:
         # Check if the token is already in the vocab
-        if token in vocab:
+        if token.encode("utf-8") in vocab.values():
             raise ValueError(f"Token {token} is already in the vocab")
         vocab[len(vocab)] = token.encode("utf-8")
     
@@ -26,27 +27,21 @@ def validate_init_vocab() -> None:
     vocab3 = init_vocab(["<s>", "</s>", "<pad>", "<unk>"])
     assert len(vocab3) == 260, "Vocab size is not 258"
     # T4: repeated special tokens are in the vocab
-    try:
+    with pytest.raise(ValueError):
         vocab4 = init_vocab(["<s>", "<s>"])
-    except ValueError as e:
-        assert str(e) == "Token <s> is already in the vocab", "Error is not correct"
     # T5: Inset 'A' as a special token
-    try:
+    with pytest.raise(ValueError):
         vocab5 = init_vocab(["A"])
-    except ValueError as e:
-        assert str(e) == "Token A is already in the vocab", "Error is not correct"
     # T6: special token is '牛'
-    try:    
-        vocab6 = init_vocab(["牛"])
-    except ValueError as e:
-        assert str(e) == "Token 牛 is already in the vocab", "Error is not correct"
+    vocab6 = init_vocab(["牛"])
+    assert len(vocab6) == 257, "Vocab size is not 257"
+    assert vocab6[256] == "牛".encode("utf-8"), "Special token is not '牛'"
+
+
     # T7: Check all bytes are in the vocab
+    vocab7 = init_vocab([])
     for i in range(256):
-        vocab7 = init_vocab([])
-        try:
-            assert i in vocab7, "Byte {i} is not in the vocab"
-        except AssertionError as e:
-            assert str(e) == "Byte {i} is not in the vocab", "Error is not correct"
+        assert bytes([i]) in vocab7.values(), "Byte {i} is not in the vocab"
 
 
 # Test init_vocab
