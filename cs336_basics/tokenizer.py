@@ -51,20 +51,25 @@ def init_frequency_dict(input_text: str,special_tokens: list[str]) -> dict[str, 
     frequency_dict: dict[str, int] = {}
     pat = r"'(?:m|s|t|d|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\p{L}\p{N}\s]+|\s+(?!\S)|\s+"
 
-    if special_tokens is not []:
+    if len(special_tokens) > 0:
         special_tokens_pattern = r"|".join(re.escape(token) for token in special_tokens)
+        for text in re.split(r"(" + special_tokens_pattern + r")", input_text):
+            if text in special_tokens:
+                continue # Skip special tokens
+            for match in re.finditer(pat, text):
+                token = match.group()
+                if token in frequency_dict:
+                    frequency_dict[token] += 1
+                else:
+                    frequency_dict[token] = 1
     else:
-        special_tokens_pattern = r""
-
-    for text in re.split(r"(" + special_tokens_pattern + r")", input_text):
-        if text in special_tokens:
-            continue # Skip special tokens
-        tokens = re.findall(pat, text)
-        for token in tokens:
+        for match in re.finditer(pat, input_text):
+            token = match.group()
             if token in frequency_dict:
                 frequency_dict[token] += 1
             else:
                 frequency_dict[token] = 1
+
     return frequency_dict
 
 
