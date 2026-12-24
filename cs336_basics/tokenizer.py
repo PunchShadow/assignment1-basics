@@ -50,8 +50,13 @@ def validate_init_vocab() -> None:
 def init_frequency_dict(input_text: str,special_tokens: list[str]) -> dict[str, int]:
     frequency_dict: dict[str, int] = {}
     pat = r"'(?:m|s|t|d|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\p{L}\p{N}\s]+|\s+(?!\S)|\s+"
-    
-    for text in re.split(r"(<\|endoftext\|>)", input_text):
+
+    if special_tokens is not []:
+        special_tokens_pattern = r"|".join(re.escape(token) for token in special_tokens)
+    else:
+        special_tokens_pattern = r""
+
+    for text in re.split(r"(" + special_tokens_pattern + r")", input_text):
         if text in special_tokens:
             continue # Skip special tokens
         tokens = re.findall(pat, text)
