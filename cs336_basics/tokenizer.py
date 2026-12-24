@@ -51,19 +51,17 @@ def init_frequency_dict(input_text: str,special_tokens: list[str]) -> dict[str, 
     frequency_dict: dict[str, int] = {}
     pat = r"'(?:m|s|t|d|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\p{L}\p{N}\s]+|\s+(?!\S)|\s+"
 
+    text_segments = []
     if len(special_tokens) > 0:
         special_tokens_pattern = r"|".join(re.escape(token) for token in special_tokens)
-        for text in re.split(r"(" + special_tokens_pattern + r")", input_text):
-            if text in special_tokens:
-                continue # Skip special tokens
-            for match in re.finditer(pat, text):
-                token = match.group()
-                if token in frequency_dict:
-                    frequency_dict[token] += 1
-                else:
-                    frequency_dict[token] = 1
+        text_segments = re.split(r"(" + special_tokens_pattern + r")", input_text)
     else:
-        for match in re.finditer(pat, input_text):
+        text_segments = [input_text]
+    
+    for text_segment in text_segments:
+        if text_segment in special_tokens:
+            continue
+        for match in re.finditer(pat, text_segment):
             token = match.group()
             if token in frequency_dict:
                 frequency_dict[token] += 1
@@ -120,6 +118,30 @@ def validate_init_frequency_dict() -> None:
     str9 = "cat  dog"
     freq9 = init_frequency_dict(str9, special_tokens)
     assert freq9 == {"cat": 1, " dog": 1, " ": 1}, "Frequency dictionary is not correct in T9"
+
+    # T10: Different special tokens
+    special_tokens2 = ["<pad>"]
+    str10 = "cat<pad>dog"
+    freq10 = init_frequency_dict(str10, special_tokens2)
+    assert freq10 == {"cat": 1, "dog": 1}, "Frequency dictionary is not correct in T10"
+    
+    # T11: Two different special tokens
+    special_tokens3 = ["<pad>", "<unk>"]
+    str11 = "cat<pad>dog<unk>cat"
+    freq11 = init_frequency_dict(str11, special_tokens3)
+    assert freq11 == {"cat": 2, "dog": 1}, "Frequency dictionary is not correct in T11"
+
+    # T12: Different special tokens and multiple spaces
+    special_tokens4 = ["[A+B]"]
+    str12 = "cat[A+B]dog"
+    freq12 = init_frequency_dict(str12, special_tokens4)
+    assert freq12 == {"cat": 1, "dog": 1}, "Frequency dictionary is not correct in T12"
+
+    # T13: Empty special tokens
+    special_tokens5 = []
+    str13 = "cat dog"
+    freq13 = init_frequency_dict(str13, special_tokens5)
+    assert freq13 == {"cat": 1, " dog": 1}, "Frequency dictionary is not correct in T13"
 
 # Test init_vocab
 if __name__ == '__main__':
