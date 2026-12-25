@@ -2,6 +2,7 @@ import os, struct
 import pytest
 import regex as re
 import tiktoken
+import math
 
 # Special tokens put at 256
 def init_vocab(special_tokens: list[str]) -> dict[int, bytes]:
@@ -152,6 +153,10 @@ def chunk_boundary_detection(input_path: str, num_chunks: int, special_tokens: l
     
     boundaries: list[int] = []
     file_size = os.path.getsize(input_path)
+    
+    if file_size == 0:
+        return [0]
+
     chunk_size = file_size // num_chunks
     longest_special_token_length = max(len(token.encode("utf-8")) for token in special_tokens)
 
@@ -181,8 +186,12 @@ def chunk_boundary_detection(input_path: str, num_chunks: int, special_tokens: l
             # Use find to find the special token in the read_bytes
             count = 0
             while True and read_bytes != b'':
-                # TODO: what about multiple special tokens?
-                idx = read_bytes.find(special_tokens_bytes_list[0]) 
+                # Support multiple special tokens
+                idx = math.inf
+                for sp_token in special_tokens_bytes_list:
+                    idx_ = read_bytes.find(sp_token)
+                    if idx_ != -1:
+                        idx = min(idx, idx_)
                 if idx != -1:
                     result_boundaries.append(min(end + idx + count * buffer_size, file_size))
                     break
