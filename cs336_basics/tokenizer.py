@@ -160,9 +160,9 @@ def chunk_boundary_detection(input_path: str, num_chunks: int, special_tokens: l
     special_tokens_bytes_list.sort(key=len)
 
     # Initialize the nominal boundaries
-    for i in range(num_chunks - 1):
+    for i in range(num_chunks):
         boundaries.append(i * chunk_size)
-    boundaries.append(file_size - 1) # Last chunk
+    boundaries.append(file_size) # Last chunk
 
     result_boundaries: list[int] = [0]
 
@@ -170,12 +170,12 @@ def chunk_boundary_detection(input_path: str, num_chunks: int, special_tokens: l
     buffer_size = 4 * 1024
     read_len = buffer_size + longest_special_token_length - 1
     with open(input_path, "rb") as f:
-        for i in range(num_chunks - 1):
+        for i in range(1, num_chunks): # start from the first chunk's end boundary
             if result_boundaries[-1] >= boundaries[i]:
                 continue
-            start = boundaries[i]
-            end = boundaries[i + 1]
-            f.seek(end - 1)
+
+            end = boundaries[i]
+            f.seek(end)
             read_bytes = f.read(buffer_size + longest_special_token_length - 1)
             
             # Use find to find the special token in the read_bytes
@@ -184,15 +184,15 @@ def chunk_boundary_detection(input_path: str, num_chunks: int, special_tokens: l
                 # TODO: what about multiple special tokens?
                 idx = read_bytes.find(special_tokens_bytes_list[0]) 
                 if idx != -1:
-                    reusult_boundaries.append(min(end - 1 + idx + count * buffer_size, file_size - 1))
+                    result_boundaries.append(min(end + idx + count * buffer_size, file_size))
                     break
                 else:
                     # Move to the next buffer
                     count += 1
-                    f.seek(end - 1 + count * buffer_size) # seek() use the absolute position
+                    f.seek(end + count * buffer_size) # seek() use the absolute position
                     read_bytes = f.read(buffer_size + longest_special_token_length - 1)
     
-    result_boundaries.append(file_size - 1)
+    result_boundaries.append(file_size)
 
     return result_boundaries
 
