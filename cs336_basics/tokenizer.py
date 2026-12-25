@@ -3,6 +3,8 @@ import pytest
 import regex as re
 import tiktoken
 import math
+import random
+import string
 
 # Special tokens put at 256
 def init_vocab(special_tokens: list[str]) -> dict[int, bytes]:
@@ -145,12 +147,15 @@ def validate_init_frequency_dict() -> None:
     freq13 = init_frequency_dict(str13, special_tokens5)
     assert freq13 == {"cat": 1, " dog": 1}, "Frequency dictionary is not correct in T13"
 
-def chunk_boundary_detection(input_path: str, num_chunks: int, special_tokens: list[str]) -> list[int]:
+def chunk_boundary_detection(input_path: str, 
+                             num_chunks: int, 
+                             special_tokens: list[str],
+                             buffer_size: int = 4 * 1024) -> list[int]:
     # Assertions
     assert num_chunks > 0, "Number of chunks must be greater than 0"
     assert len(special_tokens) > 0, "Special tokens must be provided"
     assert os.path.exists(input_path), "Input path does not exist"
-    assert (sp_token != "" for sp_token in special_tokens), "Special tokens must not be empty"
+    assert not any(sp_token == "" for sp_token in special_tokens) , "Special tokens must not be empty"
     
     boundaries: list[int] = []
     file_size = os.path.getsize(input_path)
@@ -171,7 +176,6 @@ def chunk_boundary_detection(input_path: str, num_chunks: int, special_tokens: l
     result_boundaries: list[int] = [0]
 
     # Calibrate the boundaries
-    buffer_size = 4 * 1024
     read_len = buffer_size + longest_special_token_length - 1
     with open(input_path, "rb") as f:
         for i in range(1, num_chunks): # start from the first chunk's end boundary
@@ -204,26 +208,124 @@ def chunk_boundary_detection(input_path: str, num_chunks: int, special_tokens: l
 
     return result_boundaries
 
-def validate_chunk_boundary_detection(boundaries: list[tuple[int, int]], special_tokens: list[str]) -> None:
-    # First chunk should start at 0
-    assert boundaries[0][0] == 0, "First chunk should start at 0"
-    # Last chunk should end at the EOF
-    assert boundaries[-1][1] == file_size, "Last chunk should end at the EOF"
-    # Start should be less than end in each chunk
-    for i in range(len(boundaries)):
-        assert boundaries[i][0] < boundaries[i][1], "Start should be less than end in chunk {i}"
-    # Adjacenct chunks should has same boundary
-    for i in range(len(boundaries) - 1):
-        assert boundaries[i][1] == boundaries[i + 1][0], "Adjacent chunks should has same boundary"
-    # Chunk interval should be in order
-    for i in range(len(boundaries) - 1):
-        assert boundaries[i][1] < boundaries[i + 1][0], "Chunk interval should be in order"
-    # TODO: All interval boundaries should be legal special tokens
-    # The sum of all chunk size should be equal to the file size
-    assert sum(boundaries[i][1] - boundaries[i][0] for i in range(len(boundaries))) == file_size, "The sum of all chunk size should be equal to the file size"
+def validate_chunk_boundary_detection(boundaries: list[int], input_str: str, special_tokens: list[str], chunk_num: int) -> None:
+    # Invariant testing
+    assert boundaries[0] == 0, "First boundary should be 0"
+    assert boundaries[-1] == len(input_str), "Last boundary should be the file size"
+    assert all(boundaries[i] < boundaries[i + 1] for i in range(len(boundaries) - 1)), "Boundaries should be in order"
+    # Each internal boundary should be a legal special token
+    # for i in range(1, len(boundaries) - 1):
+    #     assert input_str[boundaries[i]:boundaries[i + 1]] in special_tokens, "Internal boundary should be a legal special token"
+    # Chunk number is less than or equal to the number of chunks
+    assert len(boundaries) - 1 <= chunk_num, "Chunk number is less than or equal to the number of chunks"
+    # Sum of all chunk size should be equal to the input string length
+    assert sum(boundaries[i + 1] - boundaries[i] for i in range(len(boundaries) - 1)) == len(input_str), "Sum of all chunk size should be equal to the input string length"
+
+
+def unit_test_chunk_boundary_detection() -> None:
+    # Basic test cases for 7 unit tests
+    input_strs = ["", "abcdef", "abc<E>xyz", "abc<E>def<E>ghi", "aaaaaaaa<E>b", "abcdefgh", "abc<E>"]
+    chunk_nums = [4, 1, 3, 3, 3, 4, 2]
+    expected_boundaries: list[list[int]] = [[0], [0,6], [0,3,9], [0,9,15], [0,8,12], [0,8], [0,3,6]]
+    # Save the input_strs to 7 temp files
+    for i, input_str in enumerate(input_strs):
+        with open(f"temp_{i}.txt", "w") as f:
+            f.write(input_str)
+    
+    # T1: Empty input string
+    b1 = chunk_boundary_detection("temp_0.txt", chunk_nums[0], ["<E>"])
+    assert b1 == expected_boundaries[0], "Boundary is not correct in T1"
+    
+    # T2: Single chunk
+    b2 = chunk_boundary_detection("temp_1.txt", chunk_nums[1], ["<E>"])
+    assert b2 == expected_boundaries[1], "Boundary is not correct in T2"
+
+    # T3: find() return 0
+    b3 = chunk_boundary_detection("temp_2.txt", chunk_nums[2], ["<E>"])
+    assert b3 == expected_boundaries[2], "Boundary is not correct in T3"
+
+    # T4: Boundary calibration
+    b4 = chunk_boundary_detection("temp_3.txt", chunk_nums[3], ["<E>"])
+    assert b4 == expected_boundaries[3], "Boundary is not correct in T4"
+
+    # T5: Duplicate boundaries
+    b5 = chunk_boundary_detection("temp_4.txt", chunk_nums[4], ["<E>"])
+    assert b5 == expected_boundaries[4], "Boundary is not correct in T5"
+
+    # T6: Cannot find any special token
+    b6 = chunk_boundary_detection("temp_5.txt", chunk_nums[5], ["<E>"])
+    assert b6 == expected_boundaries[5], "Boundary is not correct in T6"
+
+    # T7: Special token at the end of the file
+    b7 = chunk_boundary_detection("temp_6.txt", chunk_nums[6], ["<E>"])
+    assert b7 == expected_boundaries[6], "Boundary is not correct in T7"
+
+    # Remove the temp files
+    for i in range(7):
+        os.remove(f"temp_{i}.txt")
+
+    # T8 - T9: buffer search
+    # Generate 10,000 bytes of random string
+    random_str = "".join(random.choices(string.ascii_letters + string.digits, k=10000))
+    # Modify position 9095 to "<E>"
+    random_str = random_str[:9095] + "<E>" + random_str[9098:]
+    with open("temp_8.txt", "w") as f:
+        f.write(random_str)
+    b8 = chunk_boundary_detection("temp_8.txt", 2, ["<E>"])
+    assert len(random_str) == 10000, "Random string is not 10,000 bytes"
+    assert b8 == [0, 9095, 10000], "Boundary is not correct in T8"
+
+    random_str2 = "".join(random.choices(string.ascii_letters + string.digits, k=10000))
+    # Modify position 9500 to "<E>"
+    random_str2 = random_str2[:9500] + "<E>" + random_str2[9503:]
+    with open("temp_9.txt", "w") as f:
+        f.write(random_str2)
+    b9 = chunk_boundary_detection("temp_9.txt", 2, ["<E>"])
+    assert len(random_str2) == 10000, "Random string is not 10,000 bytes"
+    assert b9 == [0, 9500, 10000], "Boundary is not correct in T9"
+
+    # Remove the temp files
+    os.remove("temp_8.txt")
+    os.remove("temp_9.txt")
+
+    # T10 - T15: Robustness tests
+    input_strs = ["abcdefgh<A>x<B>y", "A牛B<E>狗CDE", "abc", "abc", "abc", "abc"]
+    chunk_nums = [2, 3, 8, 0, 2, 2]
+    special_tokens: list[list[str]] = [["<B>","<A>"], ["<E>"], ["<E>"], ["<E>"], [], ["<E>",""]]
+    expected_boundaries: list[list[int]] = [[0,8,16], [0,5,14], [0,3], None, None, None]
+
+    # Save the input_strs to 6 temp files
+    for i, input_str in enumerate(input_strs):
+        with open(f"temp_{i + 10}.txt", "w") as f:
+            f.write(input_str)
+
+    # T10
+    b10 = chunk_boundary_detection("temp_10.txt", chunk_nums[0], special_tokens[0])
+    assert b10 == expected_boundaries[0], "Boundary is not correct in T10"
+    # T11
+    b11 = chunk_boundary_detection("temp_11.txt", chunk_nums[1], special_tokens[1])
+    assert b11 == expected_boundaries[1], "Boundary is not correct in T11"
+    # T12
+    b12 = chunk_boundary_detection("temp_12.txt", chunk_nums[2], special_tokens[2])
+    assert b12 == expected_boundaries[2], "Boundary is not correct in T12"
+    # T13
+    with pytest.raises(AssertionError):
+        b13 = chunk_boundary_detection("temp_13.txt", chunk_nums[3], special_tokens[3])
+    # T14
+    with pytest.raises(AssertionError):
+        b14 = chunk_boundary_detection("temp_14.txt", chunk_nums[4], special_tokens[4])
+    # T15
+    with pytest.raises(AssertionError):
+        b15 = chunk_boundary_detection("temp_15.txt", chunk_nums[5], special_tokens[5])
+    
+    # Remove the temp files
+    for i in range(len(input_strs)):
+        os.remove(f"temp_{i + 10}.txt")
+
 
 
 # Test init_vocab
 if __name__ == '__main__':
     validate_init_vocab()
     validate_init_frequency_dict()
+    unit_test_chunk_boundary_detection()
