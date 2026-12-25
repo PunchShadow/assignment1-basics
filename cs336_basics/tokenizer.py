@@ -150,6 +150,7 @@ def chunk_boundary_detection(input_path: str, num_chunks: int, special_tokens: l
     assert num_chunks > 0, "Number of chunks must be greater than 0"
     assert len(special_tokens) > 0, "Special tokens must be provided"
     assert os.path.exists(input_path), "Input path does not exist"
+    assert (sp_token != "" for sp_token in special_tokens), "Special tokens must not be empty"
     
     boundaries: list[int] = []
     file_size = os.path.getsize(input_path)
@@ -161,8 +162,6 @@ def chunk_boundary_detection(input_path: str, num_chunks: int, special_tokens: l
     longest_special_token_length = max(len(token.encode("utf-8")) for token in special_tokens)
 
     special_tokens_bytes_list = [token.encode("utf-8") for token in special_tokens]
-    # sort the special tokens bytes list by length
-    special_tokens_bytes_list.sort(key=len)
 
     # Initialize the nominal boundaries
     for i in range(num_chunks):
@@ -192,7 +191,7 @@ def chunk_boundary_detection(input_path: str, num_chunks: int, special_tokens: l
                     idx_ = read_bytes.find(sp_token)
                     if idx_ != -1:
                         idx = min(idx, idx_)
-                if idx != -1:
+                if idx != -1 and idx != math.inf:
                     result_boundaries.append(min(end + idx + count * buffer_size, file_size))
                     break
                 else:
