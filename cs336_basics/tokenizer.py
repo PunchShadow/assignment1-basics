@@ -211,16 +211,19 @@ def chunk_boundary_detection(input_path: str,
 
 def validate_chunk_boundary_detection(boundaries: list[int], input_str: str, special_tokens: list[str], chunk_num: int) -> None:
     # Invariant testing
+    encoded_input_str = input_str.encode("utf-8")
+    encoded_special_tokens = [sp_token.encode("utf-8") for sp_token in special_tokens]
     assert boundaries[0] == 0, "First boundary should be 0"
-    assert boundaries[-1] == len(bytes(input_str, "utf-8")), "Last boundary should be the file size"
+    assert boundaries[-1] == len(encoded_input_str), "Last boundary should be the file size"
     assert all(boundaries[i] < boundaries[i + 1] for i in range(len(boundaries) - 1)), "Boundaries should be in order"
-    # Each internal boundary should not be a legal special token
+    # Each internal boundary should start with alegal special token
     for i in range(1, len(boundaries) - 1):
-        assert any(input_str.encode("utf-8").startswith(sp_token.encode("utf-8"), boundaries[i], boundaries[i + 1]) for sp_token in special_tokens), "Internal boundary should not be a legal special token"
+        assert any(encoded_input_str.startswith(sp_token, boundaries[i], boundaries[i + 1]) for sp_token in encoded_special_tokens), 
+        "Internal boundary should start with a legal special token"
     # Chunk number is less than or equal to the number of chunks
     assert len(boundaries) - 1 <= chunk_num, "Chunk number is less than or equal to the number of chunks"
     # Sum of all chunk size should be equal to the input string length
-    assert sum(boundaries[i + 1] - boundaries[i] for i in range(len(boundaries) - 1)) == len(input_str.encode("utf-8")), "Sum of all chunk size should be equal to the input string length"
+    assert sum(boundaries[i + 1] - boundaries[i] for i in range(len(boundaries) - 1)) == len(encoded_input_str), "Sum of all chunk size should be equal to the input string length"
 
 
 def unit_test_chunk_boundary_detection() -> None:
@@ -331,6 +334,86 @@ def unit_test_chunk_boundary_detection() -> None:
         os.remove(f"temp_{i + 10}.txt")
 
 
+def build_chunk_frequency_dict(input_path: str, offsets: tuple[int, int], special_tokens: list[str]) -> dict[str, int]:
+    frequency_dict: dict[str, int] = {}
+    start, end = offsets
+    read_bytes = b''
+    with open(input_path, "rb") as f:
+        f.seek(start)
+        read_bytes = f.read(end - start)
+    
+    read_str = read_bytes.decode("utf-8")
+    frequency_dict = init_frequency_dict(read_str, special_tokens)
+    
+    return frequency_dict
+
+def validate_build_chunk_frequency_dict() -> None:
+    # Test cases for 5 test
+    input_strs = ["hello world", "hello world", "cat<E>dog", "<E>", "A牛B<E>狗CDE"]
+    offsets = [(0,5), (5,11), (3,9), (0,3), (5,14)]
+    special_tokens_list = [[], [], ["<E>"], ["<E>"], ["<E>"]]
+    expected_output_dicts = [{"hello":1}, {" world":1}, {"dog":1}, {}, {"狗CDE":1}]
+
+    # Save the input_strs to 5 temp files
+    for i, input_str in enumerate(input_strs):
+        with open(f"temp_{i}.txt", "w") as f:
+            f.write(input_str)
+
+    for i in range(len(input_strs)):
+        frequency_dict = build_chunk_frequency_dict(f"temp_{i}.txt", offsets[i], special_tokens_list[i])
+        assert frequency_dict == expected_output_dicts[i], "Frequency dictionary is not correct in T" + str(i + 1)
+    
+    # Remove the temp files
+    for i in range(len(input_strs)):
+        os.remove(f"temp_{i}.txt")
+
+def reduce_frequency_dict(freq_list: list[dict[str, int]]) -> dict[str, int]:
+    reduced_freq_dict: dict[str, int] = {}
+    for freq_dict in freq_list:
+        for token, freq in freq_dict.items():
+            if token in reduced_freq_dict:
+                reduced_freq_dict[token] += freq
+            else:
+                reduced_freq_dict[token] = freq
+    return reduced_freq_dict
+
+def build_freq_dict(input_path: str, special_tokens: list[str], chunk_num: int) -> dict[str, int]:
+    freq_dict: dict[str, int] = {}
+    chunk_size = os.path.getsize(input_path) // chunk_num
+    boundaries = chunk_boundary_detection(input_path, chunk_num, special_tokens)
+    for i in range(len(boundaries) - 1):
+        offsets = (boundaries[i], boundaries[i + 1])
+        chunk_freq_dict = build_chunk_frequency_dict(input_path, offsets, special_tokens)
+        freq_dict = reduce_frequency_dict([freq_dict, chunk_freq_dict])
+    return freq_dict
+
+def validate_reduce_frequency_dict() -> None:
+    # 6 Test cases
+    input_dict_lists: list[list[dict[str, int]]] = [
+        [],
+        [{"cat":2}],
+        [[{"cat":2},{"dog":3}]],
+        [{},{"cat":2},{}],
+        [{"cat":2," cat":3},{"cat":4," cat":1}]
+    ]
+    expected_results: list[dict[str, int]] = [
+        {},
+        {"cat":2},
+        {"cat":5},
+        {"cat":2,"dog":3},
+        {"cat":2},
+        {"cat":6," cat":4}
+    ]
+
+    for i in enumerate(expected_results):
+        reduced_freq_dict = reduce_frequency_dict(input_dict_lists[i])
+        assert reduced_freq_dict == expected_results[i], "Reduced frequency dictionary is not correct in T" + str(i + 1)
+
+def validate_equivalent_freq_dicts(input_path: str, special_tokens: list[str]) -> None:
+    # Compare the results of init_frequency_dict and build_chunk_frequency_dict
+    init_freq_dict = init_frequency_dict(input_path, special_tokens)
+    build_freq_dict = build_freq_dict(input_path, special_tokens, 4)
+    assert init_freq_dict == build_freq_dict, "Frequency dictionary is not correct"
 
 # Test init_vocab
 if __name__ == '__main__':
