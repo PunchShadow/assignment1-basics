@@ -156,7 +156,8 @@ def chunk_boundary_detection(input_path: str,
     assert len(special_tokens) > 0, "Special tokens must be provided"
     assert os.path.exists(input_path), "Input path does not exist"
     assert not any(sp_token == "" for sp_token in special_tokens) , "Special tokens must not be empty"
-    
+    assert buffer_size > 0, "Buffer size must be greater than 0"
+
     boundaries: list[int] = []
     file_size = os.path.getsize(input_path)
     
@@ -211,15 +212,15 @@ def chunk_boundary_detection(input_path: str,
 def validate_chunk_boundary_detection(boundaries: list[int], input_str: str, special_tokens: list[str], chunk_num: int) -> None:
     # Invariant testing
     assert boundaries[0] == 0, "First boundary should be 0"
-    assert boundaries[-1] == len(input_str), "Last boundary should be the file size"
+    assert boundaries[-1] == len(bytes(input_str, "utf-8")), "Last boundary should be the file size"
     assert all(boundaries[i] < boundaries[i + 1] for i in range(len(boundaries) - 1)), "Boundaries should be in order"
-    # Each internal boundary should be a legal special token
-    # for i in range(1, len(boundaries) - 1):
-    #     assert input_str[boundaries[i]:boundaries[i + 1]] in special_tokens, "Internal boundary should be a legal special token"
+    # Each internal boundary should not be a legal special token
+    for i in range(1, len(boundaries) - 1):
+        assert any(input_str.encode("utf-8").startswith(sp_token.encode("utf-8"), boundaries[i], boundaries[i + 1]) for sp_token in special_tokens), "Internal boundary should not be a legal special token"
     # Chunk number is less than or equal to the number of chunks
     assert len(boundaries) - 1 <= chunk_num, "Chunk number is less than or equal to the number of chunks"
     # Sum of all chunk size should be equal to the input string length
-    assert sum(boundaries[i + 1] - boundaries[i] for i in range(len(boundaries) - 1)) == len(input_str), "Sum of all chunk size should be equal to the input string length"
+    assert sum(boundaries[i + 1] - boundaries[i] for i in range(len(boundaries) - 1)) == len(input_str.encode("utf-8")), "Sum of all chunk size should be equal to the input string length"
 
 
 def unit_test_chunk_boundary_detection() -> None:
@@ -235,31 +236,32 @@ def unit_test_chunk_boundary_detection() -> None:
     # T1: Empty input string
     b1 = chunk_boundary_detection("temp_0.txt", chunk_nums[0], ["<E>"])
     assert b1 == expected_boundaries[0], "Boundary is not correct in T1"
+    validate_chunk_boundary_detection(b1, input_strs[0], ["<E>"], chunk_nums[0])
     
     # T2: Single chunk
     b2 = chunk_boundary_detection("temp_1.txt", chunk_nums[1], ["<E>"])
     assert b2 == expected_boundaries[1], "Boundary is not correct in T2"
-
+    validate_chunk_boundary_detection(b2, input_strs[1], ["<E>"], chunk_nums[1])
     # T3: find() return 0
     b3 = chunk_boundary_detection("temp_2.txt", chunk_nums[2], ["<E>"])
     assert b3 == expected_boundaries[2], "Boundary is not correct in T3"
-
+    validate_chunk_boundary_detection(b3, input_strs[2], ["<E>"], chunk_nums[2])
     # T4: Boundary calibration
     b4 = chunk_boundary_detection("temp_3.txt", chunk_nums[3], ["<E>"])
     assert b4 == expected_boundaries[3], "Boundary is not correct in T4"
-
+    validate_chunk_boundary_detection(b4, input_strs[3], ["<E>"], chunk_nums[3])
     # T5: Duplicate boundaries
     b5 = chunk_boundary_detection("temp_4.txt", chunk_nums[4], ["<E>"])
     assert b5 == expected_boundaries[4], "Boundary is not correct in T5"
-
+    validate_chunk_boundary_detection(b5, input_strs[4], ["<E>"], chunk_nums[4])
     # T6: Cannot find any special token
     b6 = chunk_boundary_detection("temp_5.txt", chunk_nums[5], ["<E>"])
     assert b6 == expected_boundaries[5], "Boundary is not correct in T6"
-
+    validate_chunk_boundary_detection(b6, input_strs[5], ["<E>"], chunk_nums[5])
     # T7: Special token at the end of the file
     b7 = chunk_boundary_detection("temp_6.txt", chunk_nums[6], ["<E>"])
     assert b7 == expected_boundaries[6], "Boundary is not correct in T7"
-
+    validate_chunk_boundary_detection(b7, input_strs[6], ["<E>"], chunk_nums[6])
     # Remove the temp files
     for i in range(7):
         os.remove(f"temp_{i}.txt")
@@ -274,6 +276,7 @@ def unit_test_chunk_boundary_detection() -> None:
     b8 = chunk_boundary_detection("temp_8.txt", 2, ["<E>"])
     assert len(random_str) == 10000, "Random string is not 10,000 bytes"
     assert b8 == [0, 9095, 10000], "Boundary is not correct in T8"
+    validate_chunk_boundary_detection(b8, random_str, ["<E>"], 2)
 
     random_str2 = "".join(random.choices(string.ascii_letters + string.digits, k=10000))
     # Modify position 9500 to "<E>"
@@ -283,7 +286,8 @@ def unit_test_chunk_boundary_detection() -> None:
     b9 = chunk_boundary_detection("temp_9.txt", 2, ["<E>"])
     assert len(random_str2) == 10000, "Random string is not 10,000 bytes"
     assert b9 == [0, 9500, 10000], "Boundary is not correct in T9"
-
+    validate_chunk_boundary_detection(b9, random_str2, ["<E>"], 2)
+    
     # Remove the temp files
     os.remove("temp_8.txt")
     os.remove("temp_9.txt")
@@ -302,12 +306,16 @@ def unit_test_chunk_boundary_detection() -> None:
     # T10
     b10 = chunk_boundary_detection("temp_10.txt", chunk_nums[0], special_tokens[0])
     assert b10 == expected_boundaries[0], "Boundary is not correct in T10"
+    validate_chunk_boundary_detection(b10, input_strs[0], special_tokens[0], chunk_nums[0])
     # T11
     b11 = chunk_boundary_detection("temp_11.txt", chunk_nums[1], special_tokens[1])
     assert b11 == expected_boundaries[1], "Boundary is not correct in T11"
+    validate_chunk_boundary_detection(b11, input_strs[1], special_tokens[1], chunk_nums[1])
     # T12
     b12 = chunk_boundary_detection("temp_12.txt", chunk_nums[2], special_tokens[2])
     assert b12 == expected_boundaries[2], "Boundary is not correct in T12"
+    validate_chunk_boundary_detection(b12, input_strs[2], special_tokens[2], chunk_nums[2])
+
     # T13
     with pytest.raises(AssertionError):
         b13 = chunk_boundary_detection("temp_13.txt", chunk_nums[3], special_tokens[3])
