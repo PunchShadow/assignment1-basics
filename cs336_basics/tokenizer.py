@@ -1,3 +1,4 @@
+import os, struct
 import pytest
 import regex as re
 import tiktoken
@@ -142,6 +143,72 @@ def validate_init_frequency_dict() -> None:
     str13 = "cat dog"
     freq13 = init_frequency_dict(str13, special_tokens5)
     assert freq13 == {"cat": 1, " dog": 1}, "Frequency dictionary is not correct in T13"
+
+def chunk_boundary_detection(input_path: str, num_chunks: int, special_tokens: list[str]) -> list[tuple[int, int]]:
+    # Assertions
+    assert num_chunks > 0, "Number of chunks must be greater than 0"
+    assert len(special_tokens) > 0, "Special tokens must be provided"
+    assert os.path.exists(input_path), "Input path does not exist"
+    
+    boundaries: list[tuple[int, int]] = []
+    file_size = os.path.getsize(input_path)
+    chunk_size = file_size // num_chunks
+    longest_special_token_length = max(len(token.encode("utf-8")) for token in special_tokens)
+
+    special_tokens_bytes_list = [token.encode("utf-8") for token in special_tokens]
+    # sort the special tokens bytes list by length
+    special_tokens_bytes_list.sort(key=len)
+
+    # Initialize the nominal boundaries
+    for i in range(num_chunks - 1):
+        boundaries.append((i * chunk_size, (i + 1) * chunk_size))
+    boundaries.append((num_chunks - 1) * chunk_size, file_size) # Last chunk
+
+    # Calibrate the boundaries
+    buffer_size = 4 * 1024
+    read_len = buffer_size + longest_special_token_length - 1
+    with open(input_path, "rb") as f:
+        for i in range(num_chunks):
+            start, end = boundaries[i]
+            f.seek(end - 1)
+            read_bytes = f.read(buffer_size + longest_special_token_length - 1)
+            
+            # Use find to find the special token in the read_bytes
+            count = 0
+            while True and read_bytes != b'':
+                # TODO: what about multiple special tokens?
+                idx = read_bytes.find(special_tokens_bytes_list[0]) 
+                if idx != -1:
+                    boundaries[i] = (start, end + idx + count * buffer_size)
+                    if i is not num_chunks - 1:
+                        boundaries[i + 1] = (end + idx + count * buffer_size, boundaries[i+1][1]) 
+                    break
+                else:
+                    # Move to the next buffer
+                    count += 1
+                    f.seek(buffer_size)
+                    read_bytes = f.read(buffer_size + longest_special_token_length - 1)
+
+    return boundaries
+
+def validate_chunk_boundary_detection(boundaries: list[tuple[int, int]], special_tokens: list[str]) -> None:
+    # First chunk should start at 0
+    assert boundaries[0][0] == 0, "First chunk should start at 0"
+    # Last chunk should end at the EOF
+    assert boundaries[-1][1] == file_size, "Last chunk should end at the EOF"
+    # Start should be less than end in each chunk
+    for i in range(len(boundaries)):
+        assert boundaries[i][0] < boundaries[i][1], "Start should be less than end in chunk {i}"
+    # Adjacenct chunks should has same boundary
+    for i in range(len(boundaries) - 1):
+        assert boundaries[i][1] == boundaries[i + 1][0], "Adjacent chunks should has same boundary"
+    # Chunk interval should be in order
+    for i in range(len(boundaries) - 1):
+        assert boundaries[i][1] < boundaries[i + 1][0], "Chunk interval should be in order"
+    # TODO: All interval boundaries should be legal special tokens
+    # The sum of all chunk size should be equal to the file size
+    assert sum(boundaries[i][1] - boundaries[i][0] for i in range(len(boundaries))) == file_size, "The sum of all chunk size should be equal to the file size"
+
 
 # Test init_vocab
 if __name__ == '__main__':
