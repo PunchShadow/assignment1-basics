@@ -177,7 +177,6 @@ def chunk_boundary_detection(input_path: str,
     result_boundaries: list[int] = [0]
 
     # Calibrate the boundaries
-    read_len = buffer_size + longest_special_token_length - 1
     with open(input_path, "rb") as f:
         for i in range(1, num_chunks): # start from the first chunk's end boundary
             if result_boundaries[-1] >= boundaries[i]:
@@ -218,8 +217,7 @@ def validate_chunk_boundary_detection(boundaries: list[int], input_str: str, spe
     assert all(boundaries[i] < boundaries[i + 1] for i in range(len(boundaries) - 1)), "Boundaries should be in order"
     # Each internal boundary should start with alegal special token
     for i in range(1, len(boundaries) - 1):
-        assert any(encoded_input_str.startswith(sp_token, boundaries[i], boundaries[i + 1]) for sp_token in encoded_special_tokens), 
-        "Internal boundary should start with a legal special token"
+        assert any(encoded_input_str.startswith(sp_token, boundaries[i], boundaries[i + 1]) for sp_token in encoded_special_tokens), "Internal boundary should start with a legal special token"
     # Chunk number is less than or equal to the number of chunks
     assert len(boundaries) - 1 <= chunk_num, "Chunk number is less than or equal to the number of chunks"
     # Sum of all chunk size should be equal to the input string length
@@ -369,6 +367,8 @@ def validate_build_chunk_frequency_dict() -> None:
 
 def reduce_frequency_dict(freq_list: list[dict[str, int]]) -> dict[str, int]:
     reduced_freq_dict: dict[str, int] = {}
+    if len(freq_list) == 0:
+        return reduced_freq_dict
     for freq_dict in freq_list:
         for token, freq in freq_dict.items():
             if token in reduced_freq_dict:
@@ -379,12 +379,13 @@ def reduce_frequency_dict(freq_list: list[dict[str, int]]) -> dict[str, int]:
 
 def build_freq_dict(input_path: str, special_tokens: list[str], chunk_num: int) -> dict[str, int]:
     freq_dict: dict[str, int] = {}
-    chunk_size = os.path.getsize(input_path) // chunk_num
     boundaries = chunk_boundary_detection(input_path, chunk_num, special_tokens)
+    chunk_freq_dict_list = []
     for i in range(len(boundaries) - 1):
         offsets = (boundaries[i], boundaries[i + 1])
-        chunk_freq_dict = build_chunk_frequency_dict(input_path, offsets, special_tokens)
-        freq_dict = reduce_frequency_dict([freq_dict, chunk_freq_dict])
+        chunk_freq_dict_list.append(build_chunk_frequency_dict(input_path, offsets, special_tokens))
+    
+    freq_dict = reduce_frequency_dict(chunk_freq_dict_list)
     return freq_dict
 
 def validate_reduce_frequency_dict() -> None:
@@ -392,7 +393,8 @@ def validate_reduce_frequency_dict() -> None:
     input_dict_lists: list[list[dict[str, int]]] = [
         [],
         [{"cat":2}],
-        [[{"cat":2},{"dog":3}]],
+        [{"cat":2},{"cat":3}],
+        [{"cat":2},{"dog":3}],
         [{},{"cat":2},{}],
         [{"cat":2," cat":3},{"cat":4," cat":1}]
     ]
@@ -405,18 +407,26 @@ def validate_reduce_frequency_dict() -> None:
         {"cat":6," cat":4}
     ]
 
-    for i in enumerate(expected_results):
+    for i in range(len(expected_results)):
         reduced_freq_dict = reduce_frequency_dict(input_dict_lists[i])
         assert reduced_freq_dict == expected_results[i], "Reduced frequency dictionary is not correct in T" + str(i + 1)
 
 def validate_equivalent_freq_dicts(input_path: str, special_tokens: list[str]) -> None:
     # Compare the results of init_frequency_dict and build_chunk_frequency_dict
-    init_freq_dict = init_frequency_dict(input_path, special_tokens)
-    build_freq_dict = build_freq_dict(input_path, special_tokens, 4)
-    assert init_freq_dict == build_freq_dict, "Frequency dictionary is not correct"
+    input_text = open(input_path, "r").read()
+    init_freq_dict = init_frequency_dict(input_text, special_tokens)
+    partitioned_freq_dict = build_freq_dict(input_path, special_tokens, 4)
+    assert init_freq_dict == partitioned_freq_dict, "Frequency dictionary is not correct"
 
 # Test init_vocab
 if __name__ == '__main__':
     validate_init_vocab()
     validate_init_frequency_dict()
     unit_test_chunk_boundary_detection()
+    validate_build_chunk_frequency_dict()
+    validate_reduce_frequency_dict()
+    random_str = "".join(random.choices(string.ascii_letters + string.digits, k=10000))
+    with open("input.txt", "w") as f:
+        f.write(random_str)
+    validate_equivalent_freq_dicts("input.txt", ["<E>"])
+    os.remove("input.txt")
