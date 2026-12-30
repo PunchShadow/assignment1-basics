@@ -5,6 +5,7 @@ import tiktoken
 import math
 import random
 import string
+from concurrent.futures import ProcessPoolExecutor, as_completed
 
 # Special tokens put at 256
 def init_vocab(special_tokens: list[str]) -> dict[int, bytes]:
@@ -418,6 +419,130 @@ def validate_equivalent_freq_dicts(input_path: str, special_tokens: list[str]) -
     partitioned_freq_dict = build_freq_dict(input_path, special_tokens, 4)
     assert init_freq_dict == partitioned_freq_dict, "Frequency dictionary is not correct"
 
+def unit_test_equivalent_freq_dicts() -> None:
+    # 5 test cases
+    input_strs = [
+        "cat cat<E>cat dog",
+        "A牛B<E>狗CDE",
+        "<E><E><E>",
+        ""
+    ]
+    sp_token_list = [
+        ["<E>"],
+        ["<E>"],
+        ["<E>"],
+        ["<E>"],
+    ]
+
+    request_chunk_nums = [4, 3, 3, 4]
+    expected_freq_dicts = [
+        {"cat":2," cat":1," dog":1},
+        {"A牛B":1,"狗CDE":1},
+        {},
+        {}
+    ]
+    # Build temp files for the input_strs
+    for i, input_str in enumerate(input_strs):
+        with open(f"temp_{i}.txt", "w") as f:
+            f.write(input_str)
+    
+    for i in range(len(input_strs)):
+        freq_dict = build_freq_dict(f"temp_{i}.txt", sp_token_list[i], request_chunk_nums[i])
+        assert freq_dict == expected_freq_dicts[i], "Frequency dictionary is not correct in T" + str(i + 1)
+    
+    # Remove the temp files
+    for i in range(len(input_strs)):
+        os.remove(f"temp_{i}.txt")
+
+
+def build_freq_dict_parallel(input_path: str, special_tokens: list[str], chunk_num: int, num_workers: int = os.cpu_count()) -> dict[str, int]:
+    assert num_workers > 0, "Number of workers must be greater than 0"
+    assert os.path.exists(input_path), "Input path does not exist"
+
+    file_size = os.path.getsize(input_path)
+    if file_size == 0:
+        return {}
+
+    if num_workers == 1:
+        return build_freq_dict(input_path, special_tokens, chunk_num)
+
+    freq_dict: dict[str, int] = {}
+    chunk_freq_dict_list = []
+    boundaries = chunk_boundary_detection(input_path, chunk_num, special_tokens)
+
+    # prepare offsets list
+    offsets_list = []
+    for i in range(len(boundaries) - 1):
+        offsets_list.append((boundaries[i], boundaries[i + 1]))
+
+    # Use multiprocessing to build the frequency dictionary
+    with ProcessPoolExecutor(max_workers=num_workers) as ex:
+        futures = [ex.submit(build_chunk_frequency_dict, input_path, offsets_list[i], special_tokens) for i in range(len(offsets_list))]
+        for fut in as_completed(futures):
+            # Merge the frequency dictionary
+            # Handle exception from the future
+            try:
+                chunk_freq_dict_list.append(fut.result())
+            except Exception as e:
+                print(f"Error building frequency dictionary: {e}")
+    
+    freq_dict = reduce_frequency_dict(chunk_freq_dict_list)
+    return freq_dict  
+
+def validate_build_freq_dict_parallel() -> None:
+    input_strs = [
+        "hello world",
+        "cat<E>cat<E>dog",
+        "cat<E>cat<E>cat<E>cat",
+        "abc<E>def<E>ghi",
+        "hello world hello world",
+        "",
+        "<E><E><E>",
+        "A牛B<E>狗🐮",
+        "cat<A> dog<B>cat",
+        "cat cat<E>cat cat<E>cat cat"
+    ]
+    sp_tokens = [
+        ["<E>"],
+        ["<E>"],
+        ["<E>"],
+        ["<E>"],
+        ["<E>"],
+        ["<E>"],    
+        ["<E>"],
+        ["<E>"],
+        ["<B>","<A>"],
+        ["<E>"]
+    ]
+    chunk_nums = [1,3,7,5,8,8,3,3,6,6]
+    num_workers = [1,1,2,8,4,4,3,2,3,4]
+
+    expected_results = [
+        {"hello":1," world":1},
+        {"cat":2,"dog":1},
+        {"cat":4},
+        {"abc":1,"def":1,"ghi":1},
+        {"hello":1," world":2," hello":1},
+        {},
+        {},
+        {"A牛B":1,"狗":1,"🐮":1},
+        {"cat":2," dog":1},
+        {"cat":3," cat":3}
+    ]
+
+    # Save the input_strs to 10 temp files
+    for i, input_str in enumerate(input_strs):
+        with open(f"temp_{i}.txt", "w") as f:
+            f.write(input_str)
+
+    for i in range(len(input_strs)):
+        freq_dict = build_freq_dict_parallel(f"temp_{i}.txt", sp_tokens[i], chunk_nums[i], num_workers[i])
+        assert freq_dict == expected_results[i], "[Parallel] Frequency dictionary is not correct in T" + str(i + 1)
+    
+    # Remove the temp files
+    for i in range(len(input_strs)):
+        os.remove(f"temp_{i}.txt")
+
 # Test init_vocab
 if __name__ == '__main__':
     validate_init_vocab()
@@ -430,3 +555,5 @@ if __name__ == '__main__':
         f.write(random_str)
     validate_equivalent_freq_dicts("input.txt", ["<E>"])
     os.remove("input.txt")
+
+    validate_build_freq_dict_parallel()
